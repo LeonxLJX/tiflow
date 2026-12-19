@@ -8,6 +8,7 @@
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
@@ -334,8 +335,8 @@ func (s *dpanicSuite) TestExpressionIndex() {
 
 	change2 := NewRowChange(source, nil, []interface{}{1, `[1,2,3]`}, []interface{}{1, `[1,2,3,4]`}, ti, nil, nil)
 	sql, args = change2.GenSQL(DMLUpdate)
-	s.Equal("UPDATE `db`.`tb1` SET `id` = ?, `j` = ? WHERE `id` = ? LIMIT 1", sql)
-	s.Equal([]interface{}{1, `[1,2,3,4]`, 1}, args)
+	s.Equal("UPDATE `db`.`tb1` SET `j` = ? WHERE `id` = ? LIMIT 1", sql)
+	s.Equal([]interface{}{`[1,2,3,4]`, 1}, args)
 
 	change2.Reduce(change)
 	sql, args = change2.GenSQL(DMLInsert)
@@ -441,6 +442,6 @@ func TestGenDMLWithHiddenColumnBeforeVisibleColumn(t *testing.T) {
 		nil,
 	)
 	sql, args = updateChange.GenSQL(DMLUpdate)
-	require.Equal(t, "UPDATE `db`.`tb2` SET `id` = ?, `name` = ?, `payload` = ? WHERE `id` = ? LIMIT 1", sql)
-	require.Equal(t, []any{2, "Bob", "p2-updated", 2}, args)
+	require.Equal(t, "UPDATE `db`.`tb2` SET `name` = ?, `payload` = ? WHERE `id` = ? LIMIT 1", sql)
+	require.Equal(t, []any{"Bob", "p2-updated", 2}, args)
 }
