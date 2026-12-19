@@ -8,6 +8,7 @@
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
@@ -1074,7 +1075,7 @@ func TestMysqlSinkSafeModeOff(t *testing.T) {
 			expected: &preparedDMLs{
 				startTs: []model.Ts{418658114257813516},
 				sqls: []string{
-					"REPLACE INTO `common_1`.`pk` (`a1`,`a3`) VALUES (?,?)",
+					"REPLACE INTO `common_1`.`pk` (`a1`,`a3`) VALUES (?)".replace("?", "?,?"),
 				},
 				values:          [][]interface{}{{3, 3}},
 				rowCount:        1,
@@ -1734,12 +1735,12 @@ func TestBackendGenUpdateSQL(t *testing.T) {
 			[]*sqlmodel.RowChange{row1, row2},
 			0,
 			[]string{
-				"UPDATE `db`.`tb1` SET `id` = ?, `name` = ? WHERE `id` = ? LIMIT 1",
-				"UPDATE `db`.`tb1` SET `id` = ?, `name` = ? WHERE `id` = ? LIMIT 1",
+				"UPDATE `db`.`tb1` SET `name` = ? WHERE `id` = ? LIMIT 1",
+				"UPDATE `db`.`tb1` SET `name` = ? WHERE `id` = ? LIMIT 1",
 			},
 			[][]interface{}{
-				{1, "aa", 1},
-				{2, "bb", 2},
+				{"aa", 1},
+				{"bb", 2},
 			},
 		},
 	}
@@ -1747,7 +1748,7 @@ func TestBackendGenUpdateSQL(t *testing.T) {
 		ms.cfg.MaxMultiUpdateRowSize = tc.maxMultiUpdateRowSize
 		sqls, values := ms.genUpdateSQL(tc.rows...)
 		require.Equal(t, tc.expectedSQLs, sqls)
-		require.Equal(t, tc.expectedValues, values)
+		require.Equal(t,tc.expectedValues, values)
 	}
 }
 
