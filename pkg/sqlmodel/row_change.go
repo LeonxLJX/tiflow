@@ -8,6 +8,7 @@
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
@@ -15,6 +16,7 @@ package sqlmodel
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/pingcap/failpoint"
@@ -227,8 +229,8 @@ func (r *RowChange) GetApproximateDataSize() int64 {
 }
 
 // SetApproximateDataSize sets the approximate size of row change.
-func (r *RowChange) SetApproximateDataSize(approximateDataSize int64) {
-	r.approximateDataSize = approximateDataSize
+func (r *RowChange) SetApproximateDataSize(size int64) {
+	r.approximateDataSize = size
 }
 
 func (r *RowChange) lazyInitWhereHandle() {
@@ -290,7 +292,13 @@ func (r *RowChange) whereColumnsAndValues() ([]string, []interface{}) {
 // the SQL part is written to `buf` and the args part is returned.
 func (r *RowChange) genWhere(buf *strings.Builder) []interface{} {
 	whereColumns, whereValues := r.whereColumnsAndValues()
+	return writeWhere(buf, whereColumns, whereValues)
+}
 
+// writeWhere writes a WHERE clause from resolved column names and values.
+func writeWhere(
+	buf *strings.Builder, whereColumns []string, whereValues []interface{},
+) []interface{} {
 	for i, col := range whereColumns {
 		if i != 0 {
 			buf.WriteString(" AND ")
@@ -339,19 +347,43 @@ func (r *RowChange) genUpdateSQL() (string, []interface{}) {
 	buf.WriteString(" SET ")
 
 	rowMapper, writableColumns := r.dmlRowMapping()
-	args := make([]interface{}, 0, len(r.preValues)+len(r.postValues))
-	writtenFirstCol := false
+
+	// A column that is part of the WHERE clause does not need to be assigned in
+	// SET when its value is unchanged: the row is already located by that value,
+	// so re-assigning the same value is redundant. See pingcap/tiflow#12182.
+	whereColumns, whereValues := r.whereColumnsAndValues()
+	whereColumnSet := make(map[string]struct{}, len(whereColumns))
+	for _, name := range whereColumns {
+		whereColumnSet[name] = struct{}{}
+	}
+
+	columnsToSet := make([]*timodel.ColumnInfo, 0, len(writableColumns))
 	for _, col := range writableColumns {
-		if writtenFirstCol {
+		if _, ok := whereColumnSet[col.Name.O]; ok {
+			preValue := rowMapper.valueByOffset(col.Offset, r.preValues)
+			postValue := rowMapper.valueByOffset(col.Offset, r.postValues)
+			if reflect.DeepEqual(preValue, postValue) {
+				continue
+			}
+		}
+		columnsToSet = append(columnsToSet, col)
+	}
+	// A no-op update still needs a valid SET clause.
+	if len(columnsToSet) == 0 {
+		columnsToSet = writableColumns
+	}
+
+	args := make([]interface{}, 0, len(columnsToSet)+len(whereValues))
+	for i, col := range columnsToSet {
+		if i != 0 {
 			buf.WriteString(", ")
 		}
-		writtenFirstCol = true
 		fmt.Fprintf(&buf, "%s = ?", quotes.QuoteName(col.Name.O))
 		args = append(args, rowMapper.valueByOffset(col.Offset, r.postValues))
 	}
 
 	buf.WriteString(" WHERE ")
-	whereArgs := r.genWhere(&buf)
+	whereArgs := writeWhere(&buf, whereColumns, whereValues)
 	buf.WriteString(" LIMIT 1")
 
 	args = append(args, whereArgs...)
